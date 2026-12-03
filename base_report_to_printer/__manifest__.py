@@ -30,6 +30,9 @@
         "web.assets_backend": [
             "/base_report_to_printer/static/src/js/qweb_action_manager.esm.js",
         ],
+        "web.assets_unit_tests": [
+            "/base_report_to_printer/static/tests/qweb_action_manager.test.esm.js",
+        ],
     },
     "installable": True,
     "application": False,

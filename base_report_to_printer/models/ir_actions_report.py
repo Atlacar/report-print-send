@@ -18,6 +18,18 @@ _logger = logging.getLogger(__name__)
 REPORT_TYPES = {"qweb-pdf": "pdf", "qweb-text": "text"}
 
 
+def _get_render_type(report_type):
+    if report_type.startswith("qweb-pdf-"):
+        return "pdf"
+    return REPORT_TYPES.get(report_type)
+
+
+def _get_printer_doc_format(report_type):
+    if report_type.startswith("qweb-pdf-"):
+        return "qweb-pdf"
+    return report_type
+
+
 class IrActionsReport(models.Model):
     _inherit = "ir.actions.report"
 
@@ -90,18 +102,18 @@ class IrActionsReport(models.Model):
         printer_obj = self.env["printing.printer"]
         user = self.env.user
         printer = self._get_user_default_printer(user)
-        return dict(
-            action=user.printing_action or "client",
-            printer=printer or printer_obj.get_default(),
-            input_tray=str(user.printer_input_tray_id.system_name)
+        return {
+            "action": user.printing_action or "client",
+            "printer": printer or printer_obj.get_default(),
+            "input_tray": str(user.printer_input_tray_id.system_name)
             if user.printer_input_tray_id
             else False,
-            output_tray=(
+            "output_tray": (
                 str(user.printer_output_tray_id.system_name)
                 if user.printer_output_tray_id
                 else False
             ),
-        )
+        }
 
     def _get_report_default_print_behaviour(self):
         result = {}
@@ -156,18 +168,18 @@ class IrActionsReport(models.Model):
         else:
             try:
                 return self.print_document(record_ids, data=data)
-            except Exception:
-                return
+            except Exception:  # noqa: BLE001
+                return None
 
     def print_document_threaded(self, report_id, record_ids, data):
         with Registry(self.env.cr.dbname).cursor() as cr:
-            self = self.with_env(self.env(cr=cr))
-            report = self.env["ir.actions.report"].browse(report_id)
+            env = self.env(cr=cr)
+            report = env["ir.actions.report"].browse(report_id)
             report.print_document(record_ids, data)
 
     def print_document(self, record_ids, data=None):
         """Print a document, do not return the document file"""
-        report_type = REPORT_TYPES.get(self.report_type)
+        report_type = _get_render_type(self.report_type)
         if not report_type:
             _logger.warning(
                 "Report type %s not supported for direct printing", self.report_type
@@ -179,7 +191,7 @@ class IrActionsReport(models.Model):
                 )
             )
         method_name = f"_render_qweb_{report_type}"
-        document, doc_format = getattr(
+        document, _doc_format = getattr(
             self.with_context(must_skip_send_to_printer=True), method_name
         )(self.report_name, record_ids, data=data)
         behaviour = self.behaviour()
@@ -203,7 +215,10 @@ class IrActionsReport(models.Model):
         behaviour["res_ids"] = record_ids
         # TODO should we use doc_format instead of report_type
         return printer.print_document(
-            self, document, doc_format=self.report_type, **behaviour
+            self,
+            document,
+            doc_format=_get_printer_doc_format(self.report_type),
+            **behaviour,
         )
 
     def _can_print_report(self, behaviour, printer, document):
@@ -214,14 +229,12 @@ class IrActionsReport(models.Model):
         """
         if self.env.context.get("must_skip_send_to_printer"):
             return False
-        if (
+        return bool(
             behaviour["action"] == "server"
             and printer
             and document
             and not behaviour.get("printer_exception")
-        ):
-            return True
-        return False
+        )
 
     def report_action(self, docids, data=None, config=True):
         res = super().report_action(docids, data=data, config=config)
@@ -245,7 +258,10 @@ class IrActionsReport(models.Model):
 
         if can_print_report:
             printer.print_document(
-                report, document, doc_format=report.report_type, **behaviour
+                report,
+                document,
+                doc_format=_get_printer_doc_format(report.report_type),
+                **behaviour,
             )
 
         return document, doc_format
