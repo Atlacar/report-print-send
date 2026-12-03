@@ -13,7 +13,11 @@ class TestPrintingPrinterBaseCups(TestPrintingPrinterBase):
         super().setUp()
 
         self.server = self.env["printing.server"].create({})
-        self.printer_vals.update({"server_id": self.server.id, "backend": "cups"})
+        self.printer_values = {
+            **self.printer_values,
+            "server_id": self.server.id,
+            "backend": "cups",
+        }
 
     @mock.patch("cups.Connection")
     @mock.patch("os.remove", side_effect=FileNotFoundError)
