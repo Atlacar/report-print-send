@@ -1,6 +1,6 @@
 import {expect, test} from "@odoo/hoot";
 
-import {isSupportedReportType} from "@base_report_to_printer/static/src/js/qweb_action_manager.esm";
+import {isSupportedReportType} from "@base_report_to_printer/js/qweb_action_manager.esm";
 
 test("Print actions route PDF engines and text reports to printer backends", () => {
     expect(isSupportedReportType("qweb-pdf")).toBe(true);
