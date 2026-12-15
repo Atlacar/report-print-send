@@ -3,6 +3,7 @@
 import base64
 
 from odoo import fields, models
+from odoo.exceptions import UserError
 
 
 class PrintAttachment(models.TransientModel):
@@ -23,38 +24,24 @@ class PrintAttachment(models.TransientModel):
     def print_attachments(self):
         """Prints a label per selected record"""
         self.ensure_one()
-        errors = []
+        # Checked up front so a batch is never left half printed.
+        empty = self.attachment_line_ids.filtered(lambda line: not line.attachment_id.datas)
+        if empty:
+            raise UserError(
+                self.env._(
+                    "Nothing was printed. These attachments are empty, "
+                    "remove them and try again:\n\n%s",
+                    "\n".join(empty.mapped("attachment_id.name")),
+                )
+            )
         for att_line in self.attachment_line_ids:
-            data = att_line.attachment_id.datas
-            title = att_line.attachment_id.name
-            if not data:
-                errors.append(att_line)
-                continue
-            content = base64.b64decode(data)
-            content_format = att_line.get_format()
             self.printer_id.print_document(
                 None,
-                content=content,
-                format=content_format,
+                content=base64.b64decode(att_line.attachment_id.datas),
+                format=att_line.get_format(),
                 copies=att_line.copies,
-                title=title,
+                title=att_line.attachment_id.name,
             )
-        if errors:
-            return {
-                "warning": self.env._(
-                    "Following attachments could not be printed:\n\n%s",
-                    "\n".join(
-                        [
-                            self.env._(
-                                "{name} ({copies} copies)",
-                                name=err.record_name,
-                                copies=err.copies,
-                            )
-                            for err in errors
-                        ]
-                    ),
-                )
-            }
 
 
 class PrintAttachmentLine(models.TransientModel):
