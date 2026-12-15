@@ -23,8 +23,14 @@ class PrintingServer(models.Model):
         default="localhost", required=True, help="IP address or hostname of the server"
     )
     port = fields.Integer(default=631, required=True, help="Port of the server.")
-    user = fields.Char(help="User name to connect to the server. Empty by default.")
-    password = fields.Char(help="Password to connect to the server. Empty by default.")
+    user = fields.Char(
+        groups="base_report_to_printer.printing_group_manager",
+        help="User name to connect to the server. Empty by default.",
+    )
+    password = fields.Char(
+        groups="base_report_to_printer.printing_group_manager",
+        help="Password to connect to the server. Empty by default.",
+    )
     encryption_policy = fields.Selection(
         [
             ("0", "HTTP_ENCRYPT_IF_REQUESTED"),
@@ -46,9 +52,11 @@ class PrintingServer(models.Model):
     def _open_connection(self, raise_on_error=False):
         self.ensure_one()
         connection = False
+        # Credentials are manager-only fields, but any user may print.
+        credentials = self.sudo()
 
         # Password callback
-        password = self.password
+        password = credentials.password
 
         def pw_callback(prompt):
             return password
@@ -61,11 +69,11 @@ class PrintingServer(models.Model):
             # (see https://github.com/OpenPrinting/pycups/issues/30)
             cups.setServer(self.address)
             cups.setPort(self.port)
-            if self.user:
-                cups.setUser(self.user)
+            if credentials.user:
+                cups.setUser(credentials.user)
                 if self.encryption_policy:
                     cups.setEncryption(int(self.encryption_policy))
-                if self.password:
+                if password:
                     cups.setPasswordCB(pw_callback)
 
             connection = cups.Connection(host=self.address, port=self.port)

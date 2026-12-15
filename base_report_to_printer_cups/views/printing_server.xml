@@ -30,7 +30,7 @@
                         </group>
                         <group>
                             <field name="user" />
-                            <field name="password" />
+                            <field name="password" password="True" />
                             <field name="encryption_policy" />
                             <field name="multi_thread" />
                         </group>

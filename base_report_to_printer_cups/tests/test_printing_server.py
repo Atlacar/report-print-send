@@ -5,6 +5,7 @@ import logging
 from unittest import mock
 
 from odoo import fields
+from odoo.exceptions import AccessError
 from odoo.tests.common import TransactionCase
 
 model = "odoo.addons.base_report_to_printer_cups.models.printing_server"
@@ -216,3 +217,20 @@ class TestPrintingServer(TransactionCase):
         self.assertEqual(completed_job.job_state, "completed")
         self.assertEqual(purged_job.active, False)
         self.assertEqual(new_job.job_state, "processing")
+
+    def test_credentials_are_manager_only(self):
+        """A plain user prints through the server without reading its password"""
+        self.server.sudo().write({"user": "cups", "password": "secret"})
+        user = self.env["res.users"].create(
+            {
+                "name": "Plain printing user",
+                "login": "plain_printing_user",
+                "group_ids": [(6, 0, [self.env.ref("base.group_user").id])],
+            }
+        )
+        server = self.server.with_user(user)
+        with self.assertRaises(AccessError):
+            server.read(["password"])
+        with mock.patch(f"{model}.cups") as cups:
+            server._open_connection()
+            cups.setUser.assert_called_once_with("cups")
