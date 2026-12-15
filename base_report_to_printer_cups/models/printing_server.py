@@ -275,7 +275,10 @@ class PrintingServer(models.Model):
             # Deactive purged jobs
             if which == "all" and first_job_id == -1:
                 purged_jobs = job_obj.search(
-                    [("job_id_cups", "not in", list(all_cups_job_ids))]
+                    [
+                        ("server_id", "=", server.id),
+                        ("job_id_cups", "not in", list(all_cups_job_ids)),
+                    ]
                 )
                 purged_jobs.write({"active": False})
 

@@ -234,3 +234,16 @@ class TestPrintingServer(TransactionCase):
         with mock.patch(f"{model}.cups") as cups:
             server._open_connection()
             cups.setUser.assert_called_once_with("cups")
+
+    def test_update_jobs_keeps_other_servers_jobs(self):
+        """Syncing one server must not archive the jobs of another one"""
+        other_server = self.Model.create({"name": "Other"})
+        other_printer = self.env["printing.printer"].create(
+            dict(self.printer_vals, server_id=other_server.id, default=False)
+        )
+        other_job = self.new_job(other_printer, {"server_id": other_server.id})
+        with mock.patch(f"{model}.cups") as cups:
+            cups.Connection().getPrinters.return_value = {}
+            cups.Connection().getJobs.return_value = {}
+            self.server.update_jobs()
+        self.assertTrue(other_job.active)
