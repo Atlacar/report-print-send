@@ -1,7 +1,10 @@
 # Copyright 2016 LasLabs Inc.
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl.html).
 
+import logging
 from unittest import mock
+
+from odoo.exceptions import UserError
 
 from odoo.addons.base_report_to_printer.tests.test_printing_printer import (
     TestPrintingPrinterBase,
@@ -49,3 +52,13 @@ class TestPrintingPrinterBaseCups(TestPrintingPrinterBase):
         self.printer = self.new_record()
         cups_conn_mock.return_value.printTestPage.return_value = True
         self.assertTrue(self.printer.print_test_page())
+
+    @mock.patch("cups.Connection", side_effect=Exception)
+    def test_unreachable_server_is_reported_as_such(self, cups_conn_mock):
+        self.printer = self.new_record()
+        for action in ("enable", "disable", "cancel_all_jobs", "print_test_page"):
+            with (
+                self.assertLogs(level=logging.WARNING),
+                self.assertRaisesRegex(UserError, "Failed to connect"),
+            ):
+                getattr(self.printer, action)()

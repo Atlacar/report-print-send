@@ -154,7 +154,7 @@ class PrintingPrinter(models.Model):
 
     def cancel_all_jobs(self, purge_jobs=False):
         for printer in self:
-            connection = printer.server_id._open_connection()
+            connection = printer.server_id._open_connection(raise_on_error=True)
             try:
                 connection.cancelAllJobs(
                     name=printer.system_name, purge_jobs=purge_jobs
@@ -172,7 +172,7 @@ class PrintingPrinter(models.Model):
 
     def enable(self):
         for printer in self:
-            connection = printer.server_id._open_connection()
+            connection = printer.server_id._open_connection(raise_on_error=True)
             try:
                 connection.enablePrinter(printer.system_name)
             except Exception as e:
@@ -188,7 +188,7 @@ class PrintingPrinter(models.Model):
 
     def disable(self):
         for printer in self:
-            connection = printer.server_id._open_connection()
+            connection = printer.server_id._open_connection(raise_on_error=True)
             try:
                 connection.disablePrinter(printer.system_name)
             except Exception as e:
@@ -204,7 +204,7 @@ class PrintingPrinter(models.Model):
 
     def print_test_page(self):
         for printer in self:
-            connection = printer.server_id._open_connection()
+            connection = printer.server_id._open_connection(raise_on_error=True)
             try:
                 if printer.model == "Local Raw Printer":
                     fd, file_name = mkstemp()
