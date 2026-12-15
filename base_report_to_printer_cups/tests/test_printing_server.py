@@ -247,3 +247,23 @@ class TestPrintingServer(TransactionCase):
             cups.Connection().getJobs.return_value = {}
             self.server.update_jobs()
         self.assertTrue(other_job.active)
+
+    def test_cron_update_jobs_is_incremental(self):
+        """The cron asks CUPS for new jobs only and skips the printers' PPD"""
+        printer = self.new_printer()
+        self.new_job(printer, {"job_id_cups": 7, "job_state": "completed"})
+        with mock.patch(f"{model}.cups") as cups:
+            connection = cups.Connection()
+            connection.getPrinters.return_value = {
+                printer.system_name: {
+                    "printer-info": "info",
+                    "printer-uri-supported": "ipp://localhost/printers/sys",
+                }
+            }
+            connection.getPPD3.return_value = (200, 0, "")
+            connection.getJobs.return_value = {}
+            self.Model.action_update_jobs()
+            connection.getPPD3.assert_not_called()
+            self.assertEqual(connection.getJobs.call_args.kwargs["first_job_id"], 8)
+            self.server.action_update_jobs()
+            self.assertEqual(connection.getJobs.call_args.kwargs["first_job_id"], -1)

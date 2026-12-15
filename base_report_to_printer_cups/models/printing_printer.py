@@ -71,6 +71,10 @@ class PrintingPrinter(models.Model):
             for fieldname, value in cups_vals.items()
             if not self or value != self[fieldname]
         }
+        # Context key set by the jobs cron: fetching the PPD of every known
+        # printer each minute is expensive and trays seldom change.
+        if self and self.env.context.get("printing_skip_tray_update"):
+            return vals
         printer_uri = cups_printer["printer-uri-supported"]
         printer_system_name = printer_uri[printer_uri.rfind("/") + 1 :]
         try:

@@ -148,9 +148,28 @@ class PrintingServer(models.Model):
         return res
 
     def action_update_jobs(self):
-        if not self:
-            self = self.search([("active", "=", True)])
-        return self.update_jobs()
+        if self:
+            return self.update_jobs()
+        # Cron: only fetch the jobs that can have changed, and leave the
+        # trays alone; the form buttons still do a full sync.
+        # shortcut: a CUPS queue whose job ids restart is not noticed here,
+        # run "Update Jobs" on the server once to resynchronise.
+        job_obj = self.env["printing.job"]
+        servers = self.search([("active", "=", True)])
+        for server in servers.with_context(printing_skip_tray_update=True):
+            domain = [("server_id", "=", server.id)]
+            job = job_obj.search(
+                domain
+                + [("job_state", "not in", ("canceled", "aborted", "completed"))],
+                limit=1,
+                order="job_id_cups",
+            )
+            first_job_id = job.job_id_cups
+            if not job:
+                job = job_obj.search(domain, limit=1, order="job_id_cups DESC")
+                first_job_id = job.job_id_cups + 1 if job else -1
+            server.update_jobs(first_job_id=first_job_id)
+        return True
 
     def update_jobs(self, which="all", first_job_id=-1):
         job_obj = self.env["printing.job"]
