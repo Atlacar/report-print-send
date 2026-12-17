@@ -5,6 +5,7 @@ import logging
 from unittest import mock
 
 from odoo import fields
+from odoo.exceptions import AccessError
 from odoo.tests.common import TransactionCase
 
 model = "odoo.addons.base_report_to_printer_cups.models.printing_server"
@@ -216,3 +217,53 @@ class TestPrintingServer(TransactionCase):
         self.assertEqual(completed_job.job_state, "completed")
         self.assertEqual(purged_job.active, False)
         self.assertEqual(new_job.job_state, "processing")
+
+    def test_credentials_are_manager_only(self):
+        """A plain user prints through the server without reading its password"""
+        self.server.sudo().write({"user": "cups", "password": "secret"})
+        user = self.env["res.users"].create(
+            {
+                "name": "Plain printing user",
+                "login": "plain_printing_user",
+                "group_ids": [(6, 0, [self.env.ref("base.group_user").id])],
+            }
+        )
+        server = self.server.with_user(user)
+        with self.assertRaises(AccessError):
+            server.read(["password"])
+        with mock.patch(f"{model}.cups") as cups:
+            server._open_connection()
+            cups.setUser.assert_called_once_with("cups")
+
+    def test_update_jobs_keeps_other_servers_jobs(self):
+        """Syncing one server must not archive the jobs of another one"""
+        other_server = self.Model.create({"name": "Other"})
+        other_printer = self.env["printing.printer"].create(
+            dict(self.printer_vals, server_id=other_server.id, default=False)
+        )
+        other_job = self.new_job(other_printer, {"server_id": other_server.id})
+        with mock.patch(f"{model}.cups") as cups:
+            cups.Connection().getPrinters.return_value = {}
+            cups.Connection().getJobs.return_value = {}
+            self.server.update_jobs()
+        self.assertTrue(other_job.active)
+
+    def test_cron_update_jobs_is_incremental(self):
+        """The cron asks CUPS for new jobs only and skips the printers' PPD"""
+        printer = self.new_printer()
+        self.new_job(printer, {"job_id_cups": 7, "job_state": "completed"})
+        with mock.patch(f"{model}.cups") as cups:
+            connection = cups.Connection()
+            connection.getPrinters.return_value = {
+                printer.system_name: {
+                    "printer-info": "info",
+                    "printer-uri-supported": "ipp://localhost/printers/sys",
+                }
+            }
+            connection.getPPD3.return_value = (200, 0, "")
+            connection.getJobs.return_value = {}
+            self.Model.action_update_jobs()
+            connection.getPPD3.assert_not_called()
+            self.assertEqual(connection.getJobs.call_args.kwargs["first_job_id"], 8)
+            self.server.action_update_jobs()
+            self.assertEqual(connection.getJobs.call_args.kwargs["first_job_id"], -1)

@@ -20,7 +20,7 @@
                         name="disable"
                         type="object"
                         string="Disable"
-                        invisible="status == 'unavailable' or backend != 'cups'"
+                        invisible="status not in ['available','printing'] or backend != 'cups'"
                     />
                     <button
                         name="action_cancel_all_jobs"

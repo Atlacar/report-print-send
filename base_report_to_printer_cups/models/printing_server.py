@@ -23,8 +23,14 @@ class PrintingServer(models.Model):
         default="localhost", required=True, help="IP address or hostname of the server"
     )
     port = fields.Integer(default=631, required=True, help="Port of the server.")
-    user = fields.Char(help="User name to connect to the server. Empty by default.")
-    password = fields.Char(help="Password to connect to the server. Empty by default.")
+    user = fields.Char(
+        groups="base_report_to_printer.printing_group_manager",
+        help="User name to connect to the server. Empty by default.",
+    )
+    password = fields.Char(
+        groups="base_report_to_printer.printing_group_manager",
+        help="Password to connect to the server. Empty by default.",
+    )
     encryption_policy = fields.Selection(
         [
             ("0", "HTTP_ENCRYPT_IF_REQUESTED"),
@@ -46,9 +52,11 @@ class PrintingServer(models.Model):
     def _open_connection(self, raise_on_error=False):
         self.ensure_one()
         connection = False
+        # Credentials are manager-only fields, but any user may print.
+        credentials = self.sudo()
 
         # Password callback
-        password = self.password
+        password = credentials.password
 
         def pw_callback(prompt):
             return password
@@ -61,11 +69,11 @@ class PrintingServer(models.Model):
             # (see https://github.com/OpenPrinting/pycups/issues/30)
             cups.setServer(self.address)
             cups.setPort(self.port)
-            if self.user:
-                cups.setUser(self.user)
+            if credentials.user:
+                cups.setUser(credentials.user)
                 if self.encryption_policy:
                     cups.setEncryption(int(self.encryption_policy))
-                if self.password:
+                if password:
                     cups.setPasswordCB(pw_callback)
 
             connection = cups.Connection(host=self.address, port=self.port)
@@ -140,9 +148,28 @@ class PrintingServer(models.Model):
         return res
 
     def action_update_jobs(self):
-        if not self:
-            self = self.search([("active", "=", True)])
-        return self.update_jobs()
+        if self:
+            return self.update_jobs()
+        # Cron: only fetch the jobs that can have changed, and leave the
+        # trays alone; the form buttons still do a full sync.
+        # shortcut: a CUPS queue whose job ids restart is not noticed here,
+        # run "Update Jobs" on the server once to resynchronise.
+        job_obj = self.env["printing.job"]
+        servers = self.search([("active", "=", True)])
+        for server in servers.with_context(printing_skip_tray_update=True):
+            domain = [("server_id", "=", server.id)]
+            job = job_obj.search(
+                domain
+                + [("job_state", "not in", ("canceled", "aborted", "completed"))],
+                limit=1,
+                order="job_id_cups",
+            )
+            first_job_id = job.job_id_cups
+            if not job:
+                job = job_obj.search(domain, limit=1, order="job_id_cups DESC")
+                first_job_id = job.job_id_cups + 1 if job else -1
+            server.update_jobs(first_job_id=first_job_id)
+        return True
 
     def update_jobs(self, which="all", first_job_id=-1):
         job_obj = self.env["printing.job"]
@@ -267,7 +294,10 @@ class PrintingServer(models.Model):
             # Deactive purged jobs
             if which == "all" and first_job_id == -1:
                 purged_jobs = job_obj.search(
-                    [("job_id_cups", "not in", list(all_cups_job_ids))]
+                    [
+                        ("server_id", "=", server.id),
+                        ("job_id_cups", "not in", list(all_cups_job_ids)),
+                    ]
                 )
                 purged_jobs.write({"active": False})
 

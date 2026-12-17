@@ -71,6 +71,10 @@ class PrintingPrinter(models.Model):
             for fieldname, value in cups_vals.items()
             if not self or value != self[fieldname]
         }
+        # Context key set by the jobs cron: fetching the PPD of every known
+        # printer each minute is expensive and trays seldom change.
+        if self and self.env.context.get("printing_skip_tray_update"):
+            return vals
         printer_uri = cups_printer["printer-uri-supported"]
         printer_system_name = printer_uri[printer_uri.rfind("/") + 1 :]
         try:
@@ -154,7 +158,7 @@ class PrintingPrinter(models.Model):
 
     def cancel_all_jobs(self, purge_jobs=False):
         for printer in self:
-            connection = printer.server_id._open_connection()
+            connection = printer.server_id._open_connection(raise_on_error=True)
             try:
                 connection.cancelAllJobs(
                     name=printer.system_name, purge_jobs=purge_jobs
@@ -172,7 +176,7 @@ class PrintingPrinter(models.Model):
 
     def enable(self):
         for printer in self:
-            connection = printer.server_id._open_connection()
+            connection = printer.server_id._open_connection(raise_on_error=True)
             try:
                 connection.enablePrinter(printer.system_name)
             except Exception as e:
@@ -188,7 +192,7 @@ class PrintingPrinter(models.Model):
 
     def disable(self):
         for printer in self:
-            connection = printer.server_id._open_connection()
+            connection = printer.server_id._open_connection(raise_on_error=True)
             try:
                 connection.disablePrinter(printer.system_name)
             except Exception as e:
@@ -204,7 +208,7 @@ class PrintingPrinter(models.Model):
 
     def print_test_page(self):
         for printer in self:
-            connection = printer.server_id._open_connection()
+            connection = printer.server_id._open_connection(raise_on_error=True)
             try:
                 if printer.model == "Local Raw Printer":
                     fd, file_name = mkstemp()
