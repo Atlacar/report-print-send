@@ -21,7 +21,9 @@ class IrActionsReportCups(models.Model):
     def behaviour(self):
         res = super().behaviour()
         printer = res.get("printer")
-        if printer:
+        # Only a server print needs CUPS: every PDF download comes through here
+        # too, and an unreachable server holds the connection for 30 seconds.
+        if printer and res.get("action") == "server":
             # When no printer is available we can fallback to the default behavior
             # letting the user to manually print the reports.
             try:

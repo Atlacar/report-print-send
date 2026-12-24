@@ -60,16 +60,6 @@ class TestIrActionsReportCups(TestIrActionsReportXml):
             for record in logs.records:
                 self.assertEqual(record.levelno, logging.WARNING)
 
-    def test_behaviour_user_values(self):
-        with self.assertLogs(
-            "odoo.addons.base_report_to_printer_cups", level="WARNING"
-        ) as logs:
-            result = super().test_behaviour_user_values()
-            self.assertGreaterEqual(len(logs.records), 1)
-            for record in logs.records:
-                self.assertEqual(record.levelno, logging.WARNING)
-            return result
-
     def test_behaviour_report_values(self):
         with self.assertLogs(
             "odoo.addons.base_report_to_printer_cups", level="WARNING"
@@ -89,3 +79,17 @@ class TestIrActionsReportCups(TestIrActionsReportXml):
             for record in logs.records:
                 self.assertEqual(record.levelno, logging.WARNING)
             return result
+
+    def test_only_server_action_contacts_cups(self):
+        """A plain download must not wait for the CUPS server"""
+        report = self.env["ir.actions.report"].search(
+            [("printing_action_ids", "=", False)], limit=1
+        )
+        report.printing_printer_id = self.new_printer()
+        server_class = type(self.env["printing.server"])
+        with mock.patch.object(server_class, "_open_connection") as connect:
+            self.assertEqual(report.behaviour()["action"], "client")
+            connect.assert_not_called()
+            report.property_printing_action_id = self.new_action()
+            self.assertTrue(report.behaviour()["printer_exception"])
+            connect.assert_called_once()
